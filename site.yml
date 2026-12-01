@@ -5,3 +5,6 @@
 
 - name: Install cowsay
   ansible.builtin.import_playbook: playbooks/cowsay.yml
+
+- name: Manage user accounts
+  ansible.builtin.import_playbook: playbooks/users.yml

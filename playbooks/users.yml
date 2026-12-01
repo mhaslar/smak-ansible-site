@@ -1,0 +1,22 @@
+### The playbook for managing user accounts
+# Defines the user account and its authorized SSH keys from host variables.
+
+- name: Manage user accounts
+  hosts: smak
+  become: true
+
+  tasks:
+    - name: Define the user
+      ansible.builtin.user:
+        name: "{{ users_name }}"
+        groups: wheel
+        append: true
+        update_password: on_create
+        state: present
+
+    - name: Set the authorized SSH keys of the user
+      ansible.posix.authorized_key:
+        user: "{{ users_name }}"
+        key: "{{ users_ssh_keys | join('\n') }}"
+        exclusive: true
+        state: present

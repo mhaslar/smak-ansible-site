@@ -1,0 +1,9 @@
+### User account variables for the smak server
+
+# The name of the user account used on the server
+users_name: acshasa
+
+# All SSH public keys allowed to log in as the user
+# (keys not listed here are removed from the server's authorized_keys)
+users_ssh_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMr9UYP8PEE/uvJiwdqwtL6hVuXd4HW4u/uj1UanFDxO matyas.haslar@smak.nti.tul.cz
