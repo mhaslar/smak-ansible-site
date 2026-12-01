@@ -1,0 +1,22 @@
+### The playbook for installing cowsay
+# Adds the EPEL repository and installs the cowsay package from it.
+
+- name: Install cowsay
+  hosts: smak
+  become: true
+
+  tasks:
+    - name: Add the EPEL repository
+      ansible.builtin.yum_repository:
+        name: epel
+        file: epel
+        description: Extra Packages for Enterprise Linux $releasever - $basearch
+        metalink: https://mirrors.fedoraproject.org/metalink?repo=epel${releasever_minor:+-z}-$releasever&arch=$basearch
+        gpgcheck: true
+        gpgkey: https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-$releasever_major
+        enabled: true
+
+    - name: Install the cowsay package
+      ansible.builtin.dnf:
+        name: cowsay
+        state: present
