@@ -8,3 +8,6 @@
 
 - name: Manage user accounts
   ansible.builtin.import_playbook: playbooks/users.yml
+
+- name: Set up the Samba server
+  ansible.builtin.import_playbook: playbooks/samba.yml

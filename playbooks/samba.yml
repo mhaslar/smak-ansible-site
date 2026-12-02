@@ -1,0 +1,96 @@
+### The playbook for the Samba server
+# Installs Samba, creates a Samba-only user and the shared folders, generates smb.conf
+# from a Jinja2 template and opens the firewall for Samba to the allowed networks only.
+# The Samba password of the user is set manually: sudo smbpasswd -a <user>
+
+- name: Set up the Samba server
+  hosts: smak
+  become: true
+
+  tasks:
+    - name: Install the Samba packages
+      ansible.builtin.dnf:
+        name:
+          - samba
+          - samba-client
+          - policycoreutils-python-utils
+        state: present
+
+    - name: Create the Samba-only user without a home directory and shell
+      ansible.builtin.user:
+        name: "{{ samba_user }}"
+        comment: Samba-only user
+        home: /nonexistent
+        create_home: false
+        shell: /sbin/nologin
+        password: "!"
+        update_password: on_create
+        state: present
+
+    - name: Set the SELinux file context of the shared folders persistently
+      community.general.sefcontext:
+        target: "{{ samba_shares_root }}(/.*)?"
+        setype: samba_share_t
+        state: present
+
+    - name: Create the base directory of the shared folders
+      ansible.builtin.file:
+        path: "{{ samba_shares_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+        setype: samba_share_t
+
+    - name: Create the shared folders
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ samba_user }}"
+        group: "{{ samba_user }}"
+        mode: "0770"
+        setype: samba_share_t
+      loop: "{{ samba_shares }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Generate the Samba configuration
+      ansible.builtin.template:
+        src: smb.conf.j2
+        dest: /etc/samba/smb.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: testparm -s %s
+      notify: Restart Samba
+
+    - name: Enable and start Samba
+      ansible.builtin.systemd_service:
+        name: smb
+        enabled: true
+        state: started
+
+    # Traffic from the allowed networks is handled by the zone they are assigned to,
+    # so Samba is allowed only in that zone and not on the whole interface.
+    - name: Assign the allowed networks to the Samba firewall zone
+      ansible.posix.firewalld:
+        zone: "{{ samba_firewall_zone }}"
+        source: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ samba_allowed_networks }}"
+
+    - name: Allow Samba in the Samba firewall zone
+      ansible.posix.firewalld:
+        zone: "{{ samba_firewall_zone }}"
+        service: samba
+        permanent: true
+        immediate: true
+        state: enabled
+
+  handlers:
+    - name: Restart Samba
+      ansible.builtin.systemd_service:
+        name: smb
+        state: restarted

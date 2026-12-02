@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+
+[global]
+	workgroup = {{ samba_workgroup }}
+	server string = {{ samba_server_string }}
+	security = user
+	passdb backend = tdbsam
+	map to guest = never
+	server min protocol = SMB2
+
+	# No printer sharing
+	load printers = no
+	printing = bsd
+	printcap name = /dev/null
+	disable spoolss = yes
+{% for share in samba_shares %}
+
+[{{ share.name }}]
+{% for key, value in share.items() if key != 'name' %}
+	{{ key }} = {{ value }}
+{% endfor %}
+{% endfor %}

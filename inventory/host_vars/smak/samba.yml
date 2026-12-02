@@ -1,0 +1,38 @@
+### Samba server variables for the smak server
+
+# The NetBIOS workgroup and the description of the server
+samba_workgroup: WORKGROUP
+samba_server_string: Samba server on %h
+
+# The Samba-only user (no home directory, no shell access)
+# Its Samba password is set manually with `smbpasswd -a` and is never stored in the repository.
+samba_user: sambauser
+
+# The base directory of all shared folders
+samba_shares_root: /srv/samba
+
+# The firewalld zone for the allowed networks (Samba is opened only in this zone)
+samba_firewall_zone: home
+
+# The networks allowed to access Samba through the firewall (TUL networks)
+samba_allowed_networks:
+  - 2001:718:1c01::/48
+  - 147.230.0.0/16
+
+# The shared folders: every key except `name` becomes a line in the share's section of smb.conf
+samba_shares:
+  - name: data
+    comment: Read-write data of the Samba user
+    path: "{{ samba_shares_root }}/data"
+    valid users: "{{ samba_user }}"
+    read only: "no"
+    browseable: "yes"
+    create mask: "0660"
+    directory mask: "0770"
+
+  - name: archive
+    comment: Read-only archive
+    path: "{{ samba_shares_root }}/archive"
+    valid users: "{{ samba_user }}"
+    read only: "yes"
+    browseable: "yes"
