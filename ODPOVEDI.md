@@ -310,3 +310,207 @@ IPC$                                            Pipe    IPC Service (Samba serve
 
 3 shares listed
 ```
+
+---
+
+# Odpovědi k úkolu – NFS
+
+Soubory v repozitáři:
+
+- NFS server: [`playbooks/nfs-server.yml`](playbooks/nfs-server.yml)
+- NFS klient: [`playbooks/nfs-client.yml`](playbooks/nfs-client.yml)
+- Šablona exportu: [`playbooks/templates/nfs.exports.j2`](playbooks/templates/nfs.exports.j2)
+- Proměnné: [`inventory/host_vars/smak/nfs.yml`](inventory/host_vars/smak/nfs.yml)
+- Oba playbooky jsou importované v [`site.yml`](site.yml)
+
+## Simulace druhého stroje
+
+Kolegu do dvojice se mi nepodařilo sehnat, proto jsem obě role simuloval:
+
+- **smak jako NFS server** – exportuje `/srv/nfs/share` sítím TUL,
+- **smak jako NFS klient** – připojí si přes NFS (NFSv4.2 po IPv6) svůj vlastní export do `/mnt/nfs/smak`; klientský playbook je stejný, jako by se připojoval ke kolegovi – stačí změnit `src` v proměnné `nfs_mounts`,
+- **Mac jako druhý klient** – připojil se k serveru přes VPN TUL. Opačný směr (Mac jako server) nejde, protože smak se na adresu Macu ve VPN nedostane.
+
+## Co playbooky dělají
+
+Server (`nfs-server.yml`):
+
+1. nainstaluje `nfs-utils` (`ansible.builtin.dnf`),
+2. vytvoří adresář `/srv/nfs/share` s právy `1777` (`ansible.builtin.file`) – zapisovat může kdokoli, protože UID klienta na serveru nemusí existovat; sticky bit brání mazání cizích souborů,
+3. vygeneruje `/etc/exports.d/ansible.exports` z Jinja2 šablony (`ansible.builtin.template`) – sítě a volby exportu jsou v seznamu `nfs_export_clients`,
+4. zapne a spustí `nfs-server` (`ansible.builtin.systemd_service`),
+5. povolí službu `nfs` ve firewalld zóně sítí TUL (`ansible.posix.firewalld`).
+
+Po změně exportu se spustí handler `exportfs -ra` – pro `exportfs` neexistuje Ansible modul, proto jediný přímý příkaz.
+
+Klient (`nfs-client.yml`):
+
+1. nainstaluje `nfs-utils`,
+2. připojí vzdálené adresáře ze seznamu `nfs_mounts` trvale včetně záznamu ve `/etc/fstab` (`ansible.posix.mount`, `state: mounted`); modul si přípojný bod vytvoří sám.
+
+## Běhy Ansible – `ansible-playbook -K --diff playbooks/nfs-server.yml playbooks/nfs-client.yml`
+
+### 1. běh
+
+```
+
+PLAY [Set up the NFS server] ***************************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [Install the NFS server packages] *****************************************
+changed: [smak]
+
+TASK [Create the exported directory] *******************************************
+--- before
++++ after
+@@ -1,5 +1,5 @@
+ {
+-    "mode": "0755",
++    "mode": "01777",
+     "path": "/srv/nfs/share",
+-    "state": "absent"
++    "state": "directory"
+ }
+
+changed: [smak]
+
+TASK [Configure the export of the directory] ***********************************
+--- before
++++ after: nfs.exports.j2
+@@ -0,0 +1,3 @@
++# Ansible managed
++/srv/nfs/share 2001:718:1c01::/48(rw,sync,root_squash,no_subtree_check) 147.230.0.0/16(rw,sync,root_squash,no_subtree_check)
++
+
+changed: [smak]
+
+TASK [Enable and start the NFS server] *****************************************
+changed: [smak]
+
+TASK [Allow NFS in the firewall zone of the client networks] *******************
+changed: [smak]
+
+RUNNING HANDLER [Reload the NFS exports] ***************************************
+changed: [smak]
+
+PLAY RECAP *********************************************************************
+smak                       : ok=7    changed=6    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+
+PLAY [Set up the NFS client] ***************************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [Install the NFS client packages] *****************************************
+ok: [smak]
+
+TASK [Mount the remote NFS directories] ****************************************
+changed: [smak] => (item=smak.nti.tul.cz:/srv/nfs/share -> /mnt/nfs/smak)
+
+PLAY RECAP *********************************************************************
+smak                       : ok=10   changed=7    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+```
+
+### 2. běh – idempotence
+
+```
+
+PLAY [Set up the NFS server] ***************************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [Install the NFS server packages] *****************************************
+ok: [smak]
+
+TASK [Create the exported directory] *******************************************
+ok: [smak]
+
+TASK [Configure the export of the directory] ***********************************
+ok: [smak]
+
+TASK [Enable and start the NFS server] *****************************************
+ok: [smak]
+
+TASK [Allow NFS in the firewall zone of the client networks] *******************
+ok: [smak]
+
+PLAY RECAP *********************************************************************
+smak                       : ok=6    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+
+PLAY [Set up the NFS client] ***************************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [Install the NFS client packages] *****************************************
+ok: [smak]
+
+TASK [Mount the remote NFS directories] ****************************************
+ok: [smak] => (item=smak.nti.tul.cz:/srv/nfs/share -> /mnt/nfs/smak)
+
+PLAY RECAP *********************************************************************
+smak                       : ok=9    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+```
+
+## Test – smak jako klient
+
+```
+$ cat /etc/exports.d/ansible.exports
+# Ansible managed
+/srv/nfs/share 2001:718:1c01::/48(rw,sync,root_squash,no_subtree_check) 147.230.0.0/16(rw,sync,root_squash,no_subtree_check)
+
+$ findmnt /mnt/nfs/smak
+TARGET        SOURCE                         FSTYPE OPTIONS
+/mnt/nfs/smak smak.nti.tul.cz:/srv/nfs/share nfs4   rw,relatime,vers=4.2,rsize=131072,wsize=131072,namlen=255,hard,fatal_neterrors=none,proto=tcp6,timeo=600,retrans=2,sec=sys,clientaddr=2001:718:1c01:21:250:56ff:fe8e:6459,local_lock=none,addr=2001:718:1c01:21:250:56ff:fe8e:6459
+$ grep nfs /etc/fstab
+smak.nti.tul.cz:/srv/nfs/share /mnt/nfs/smak nfs4 rw,nfsvers=4.2,_netdev 0 0
+$ id
+uid=1000(acshasa) gid=1000(acshasa) groups=1000(acshasa),10(wheel) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+$ echo "hello from the client" > /mnt/nfs/smak/from-client.txt
+$ mkdir /mnt/nfs/smak/dir && mv /mnt/nfs/smak/from-client.txt /mnt/nfs/smak/dir/
+$ ls -ln /srv/nfs/share/dir   # on the server side
+total 4
+-rw-r--r--. 1 1000 1000 22 Dec  2 07:32 from-client.txt
+$ cat /srv/nfs/share/dir/from-client.txt
+hello from the client
+```
+
+Soubor zapsaný přes NFS připojení je na serveru v exportovaném adresáři a patří UID 1000 (`acshasa`).
+
+## Test – Mac jako druhý klient (UID 501)
+
+```
+$ sudo mount -t nfs -o vers=4,resvport smak.nti.tul.cz:/srv/nfs/share ~/nfs-smak
+$ ls -ln (on the Mac)
+~/nfs-smak:
+total 0
+drwxr-xr-x  2 1000  1000  29 Dec  2 07:32 dir
+
+~/nfs-smak/dir:
+total 1
+-rw-r--r--  1 1000  1000  22 Dec  2 07:32 from-client.txt
+$ cat dir/from-client.txt
+hello from the client
+$ echo "hello from the Mac" > from-mac.txt
+$ echo "appended from the Mac" >> dir/from-client.txt
+zsh: permission denied: ~/nfs-smak/dir/from-client.txt
+--- on the server:
+$ ls -ln /srv/nfs/share /srv/nfs/share/dir
+/srv/nfs/share:
+total 4
+drwxr-xr-x. 2 1000 1000 29 Dec  2 07:32 dir
+-rw-r--r--. 1  501   20 19 Dec  2 07:34 from-mac.txt
+
+/srv/nfs/share/dir:
+total 4
+-rw-r--r--. 1 1000 1000 22 Dec  2 07:32 from-client.txt
+$ cat /srv/nfs/share/from-mac.txt /srv/nfs/share/dir/from-client.txt
+hello from the Mac
+hello from the client
+$ sudo umount (Mac)
+```
+
+Na tomhle je vidět mapování podle numerického UID: uživatel na Macu má UID 501, které na serveru neexistuje. Do kořene exportu (`1777`) zapsat mohl – soubor `from-mac.txt` je na serveru vlastněný UID 501 / GID 20, i když takový účet na serveru není. Do souboru `dir/from-client.txt`, který patří UID 1000 s právy `644`, zapsat nemohl („permission denied“) – server s ním zachází jako s cizím uživatelem. Kdyby měl uživatel na obou strojích stejné UID (1000), měl by k souborům stejná práva jako lokálně.

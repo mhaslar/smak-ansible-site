@@ -1,0 +1,27 @@
+### NFS variables for the smak server
+
+## Server part
+
+# The exported directory and its permissions
+# (writable for everyone, because the client's UID may not exist on this server)
+nfs_export_path: /srv/nfs/share
+nfs_export_mode: "1777"
+
+# The clients allowed to mount the export and the export options for them (TUL networks)
+nfs_export_clients:
+  - network: 2001:718:1c01::/48
+    options: rw,sync,root_squash,no_subtree_check
+  - network: 147.230.0.0/16
+    options: rw,sync,root_squash,no_subtree_check
+
+# The firewalld zone of the client networks (NFS is opened only in this zone)
+nfs_firewall_zone: home
+
+## Client part
+
+# The remote NFS directories mounted on this host
+# Without a partner server, smak mounts its own export (simulated second machine).
+nfs_mounts:
+  - src: smak.nti.tul.cz:/srv/nfs/share
+    path: /mnt/nfs/smak
+    opts: rw,nfsvers=4.2,_netdev

@@ -1,0 +1,25 @@
+### The playbook for the NFS client
+# Installs the NFS client and mounts the remote NFS directories persistently (fstab).
+
+- name: Set up the NFS client
+  hosts: smak
+  become: true
+
+  tasks:
+    - name: Install the NFS client packages
+      ansible.builtin.dnf:
+        name: nfs-utils
+        state: present
+
+    # The mount module creates missing mount points itself. A separate file task
+    # would change the permissions of the mounted remote directory on later runs.
+    - name: Mount the remote NFS directories
+      ansible.posix.mount:
+        src: "{{ item.src }}"
+        path: "{{ item.path }}"
+        fstype: nfs4
+        opts: "{{ item.opts }}"
+        state: mounted
+      loop: "{{ nfs_mounts }}"
+      loop_control:
+        label: "{{ item.src }} -> {{ item.path }}"

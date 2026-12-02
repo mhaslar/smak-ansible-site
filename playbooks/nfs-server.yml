@@ -1,0 +1,51 @@
+### The playbook for the NFS server
+# Installs the NFS server, creates the exported directory, exports it to the allowed
+# client networks and opens NFS on the firewall for them only.
+
+- name: Set up the NFS server
+  hosts: smak
+  become: true
+
+  tasks:
+    - name: Install the NFS server packages
+      ansible.builtin.dnf:
+        name: nfs-utils
+        state: present
+
+    - name: Create the exported directory
+      ansible.builtin.file:
+        path: "{{ nfs_export_path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ nfs_export_mode }}"
+
+    - name: Configure the export of the directory
+      ansible.builtin.template:
+        src: nfs.exports.j2
+        dest: /etc/exports.d/ansible.exports
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload the NFS exports
+
+    - name: Enable and start the NFS server
+      ansible.builtin.systemd_service:
+        name: nfs-server
+        enabled: true
+        state: started
+
+    - name: Allow NFS in the firewall zone of the client networks
+      ansible.posix.firewalld:
+        zone: "{{ nfs_firewall_zone }}"
+        service: nfs
+        permanent: true
+        immediate: true
+        state: enabled
+
+  handlers:
+    # There is no Ansible module for exportfs, so the command is run directly
+    - name: Reload the NFS exports
+      ansible.builtin.command:
+        cmd: exportfs -ra
+      changed_when: true
