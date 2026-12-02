@@ -17,3 +17,6 @@
 
 - name: Set up the NFS client
   ansible.builtin.import_playbook: playbooks/nfs-client.yml
+
+- name: Install Docker and run the demo container
+  ansible.builtin.import_playbook: playbooks/docker.yml

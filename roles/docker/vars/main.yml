@@ -1,0 +1,26 @@
+### Internal variables of the docker role
+# These values are always the same (or always derived the same way) and are not meant to be overridden.
+
+# The repository URL derived from the defaults (dnf expands $releasever and $basearch itself)
+docker_repo_url: "{{ docker_repo_base_url }}/{{ docker_repo_distro }}/$releasever/$basearch/{{ docker_repo_channel }}"
+
+# The Docker GPG key and its official fingerprint (verified on import)
+docker_gpg_key_url: "{{ docker_repo_base_url }}/{{ docker_repo_distro }}/gpg"
+docker_gpg_key_fingerprint: 060A61C51B558A7F742B77AAC52FEB6B621E9F35
+
+# Unofficial and older packages that conflict with Docker Engine (from the installation instructions)
+docker_conflicting_packages:
+  - docker
+  - docker-client
+  - docker-client-latest
+  - docker-common
+  - docker-latest
+  - docker-latest-logrotate
+  - docker-logrotate
+  - docker-engine
+  - podman
+  - runc
+
+# The Python packages needed by the community.docker modules on the managed host
+docker_python_packages:
+  - python3-requests

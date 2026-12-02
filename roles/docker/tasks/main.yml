@@ -1,0 +1,71 @@
+### Tasks of the docker role
+# Follows the manual installation of Docker Engine on RHEL from the official documentation:
+# https://docs.docker.com/engine/install/rhel/#install-using-the-repository
+
+- name: Uninstall the conflicting packages
+  ansible.builtin.dnf:
+    name: "{{ docker_conflicting_packages }}"
+    state: absent
+
+- name: Import the Docker GPG key
+  ansible.builtin.rpm_key:
+    key: "{{ docker_gpg_key_url }}"
+    fingerprint: "{{ docker_gpg_key_fingerprint }}"
+    state: present
+
+- name: Add the Docker repository
+  ansible.builtin.yum_repository:
+    name: docker-ce-{{ docker_repo_channel }}
+    file: docker-ce
+    description: Docker CE {{ docker_repo_channel | capitalize }} - $basearch
+    baseurl: "{{ docker_repo_url }}"
+    gpgcheck: true
+    gpgkey: "{{ docker_gpg_key_url }}"
+    enabled: true
+
+- name: Install the Docker Engine packages
+  ansible.builtin.dnf:
+    name: "{{ docker_packages }}"
+    state: "{{ docker_packages_state }}"
+  notify: Restart Docker
+
+- name: Install the Python packages for the Ansible Docker modules
+  ansible.builtin.dnf:
+    name: "{{ docker_python_packages }}"
+    state: present
+
+- name: Create the Docker configuration directory
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: docker_daemon_options | length > 0
+
+- name: Configure the Docker daemon
+  ansible.builtin.copy:
+    content: "{{ docker_daemon_options | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  when: docker_daemon_options | length > 0
+  notify: Restart Docker
+
+- name: Enable and start Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: "{{ docker_service_enabled }}"
+    state: started
+
+- name: Add the users to the docker group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"
+
+# Apply a changed daemon configuration before the playbook starts any containers
+- name: Restart Docker now if needed
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,31 @@
+### Docker variables for the smak server
+
+## The docker role
+
+# The users allowed to use Docker without sudo
+docker_users:
+  - acshasa
+
+# Limit the container logs (the disk on smak is small)
+docker_daemon_options:
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"
+
+## The demo container (playbooks/docker.yml)
+
+# The container proving that Docker Engine works
+docker_hello_name: hello
+docker_hello_image: nginxdemos/hello:latest
+docker_hello_container_port: 80
+docker_hello_host_port: 8080
+
+# The host addresses the port is published on
+# (smak is IPv6-only and Docker publishes only on IPv4 by default when the network has no IPv6)
+docker_hello_bind_addresses:
+  - 0.0.0.0
+  - "[::]"
+
+# The firewalld zone of the TUL networks (the port is opened only in this zone)
+docker_hello_firewall_zone: home

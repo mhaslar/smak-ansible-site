@@ -1,0 +1,6 @@
+### Handlers of the docker role
+
+- name: Restart Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    state: restarted

@@ -1,0 +1,31 @@
+### Default variables of the docker role
+# These values can be overridden in a playbook, host_vars or group_vars.
+
+# The base URL of the Docker package repositories
+docker_repo_base_url: https://download.docker.com/linux
+
+# The Docker repository flavour matching the OS (Rocky Linux uses the RHEL packages)
+docker_repo_distro: rhel
+
+# The release channel of the Docker packages (stable or test)
+docker_repo_channel: stable
+
+# The Docker Engine packages to install
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# The desired state of the Docker packages (present or latest)
+docker_packages_state: present
+
+# Whether the Docker service starts on boot
+docker_service_enabled: true
+
+# The users added to the docker group (they can use Docker without sudo)
+docker_users: []
+
+# The Docker daemon options written to /etc/docker/daemon.json (nothing is written when empty)
+docker_daemon_options: {}

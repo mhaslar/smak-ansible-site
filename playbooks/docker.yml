@@ -1,0 +1,31 @@
+### The playbook for Docker
+# Installs Docker Engine with the docker role and runs a demo web container
+# that proves Docker works, published to the TUL networks only.
+
+- name: Install Docker and run the demo container
+  hosts: smak
+  become: true
+
+  roles:
+    - role: docker
+
+  tasks:
+    - name: Run the demo web container
+      community.docker.docker_container:
+        name: "{{ docker_hello_name }}"
+        image: "{{ docker_hello_image }}"
+        # One mapping per host address, e.g. 0.0.0.0:8080:80 and [::]:8080:80
+        published_ports: >-
+          {{ docker_hello_bind_addresses
+             | product([docker_hello_host_port ~ ':' ~ docker_hello_container_port])
+             | map('join', ':') | list }}
+        restart_policy: unless-stopped
+        state: started
+
+    - name: Allow the demo web port in the firewall zone of the TUL networks
+      ansible.posix.firewalld:
+        zone: "{{ docker_hello_firewall_zone }}"
+        port: "{{ docker_hello_host_port }}/tcp"
+        permanent: true
+        immediate: true
+        state: enabled

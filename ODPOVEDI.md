@@ -514,3 +514,295 @@ $ sudo umount (Mac)
 ```
 
 Na tomhle je vidět mapování podle numerického UID: uživatel na Macu má UID 501, které na serveru neexistuje. Do kořene exportu (`1777`) zapsat mohl – soubor `from-mac.txt` je na serveru vlastněný UID 501 / GID 20, i když takový účet na serveru není. Do souboru `dir/from-client.txt`, který patří UID 1000 s právy `644`, zapsat nemohl („permission denied“) – server s ním zachází jako s cizím uživatelem. Kdyby měl uživatel na obou strojích stejné UID (1000), měl by k souborům stejná práva jako lokálně.
+
+---
+
+# Odpovědi k úkolu – role pro Docker
+
+Soubory v repozitáři:
+
+- Role: [`roles/docker/`](roles/docker/)
+  - [`tasks/main.yml`](roles/docker/tasks/main.yml) – tasky podle manuální instalace pro RHEL (https://docs.docker.com/engine/install/rhel/#install-using-the-repository)
+  - [`handlers/main.yml`](roles/docker/handlers/main.yml) – restart Dockeru
+  - [`defaults/main.yml`](roles/docker/defaults/main.yml) – výchozí hodnoty, které lze přebít (repozitář, kanál, balíčky, uživatelé, volby daemona)
+  - [`vars/main.yml`](roles/docker/vars/main.yml) – konstanty a odvozené hodnoty, které se měnit nemají (URL repozitáře odvozená z defaults, GPG klíč a jeho otisk, konfliktní balíčky)
+  - [`meta/main.yml`](roles/docker/meta/main.yml)
+- Playbook: [`playbooks/docker.yml`](playbooks/docker.yml), importovaný v [`site.yml`](site.yml)
+- Hodnoty pro smak: [`inventory/host_vars/smak/docker.yml`](inventory/host_vars/smak/docker.yml)
+- Kolekce `community.docker` přidaná do [`requirements.yml`](requirements.yml)
+
+Role (všechny proměnné s prefixem `docker_`):
+
+1. odinstaluje konfliktní balíčky (`docker`, `podman`, `runc`, …),
+2. importuje GPG klíč Dockeru a ověří jeho oficiální otisk (`ansible.builtin.rpm_key`),
+3. přidá repozitář Dockeru (`ansible.builtin.yum_repository`) – místo `dnf config-manager --add-repo` z návodu,
+4. nainstaluje `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`,
+5. nainstaluje `python3-requests`, který potřebují moduly `community.docker`,
+6. pokud jsou zadané volby daemona, zapíše `/etc/docker/daemon.json`,
+7. zapne a spustí službu `docker`,
+8. přidá uživatele ze seznamu do skupiny `docker` (post-install krok z návodu).
+
+Změna balíčků nebo konfigurace spustí handler pro restart Dockeru; na konci role je `flush_handlers`, aby se nová konfigurace uplatnila dřív, než playbook spustí kontejnery.
+
+Pro smak je v host_vars uživatel `acshasa` ve skupině `docker` a omezení velikosti logů kontejnerů (na serveru je malý disk).
+
+Playbook použije roli, spustí kontejner `nginxdemos/hello` (`community.docker.docker_container`) s portem 80 vystaveným jako 8080 a povolí port 8080 ve firewalld zóně `home`, kam patří sítě TUL – web je tak dostupný jen z TUL.
+
+## Běhy Ansible – `ansible-playbook -K --diff playbooks/docker.yml`
+
+### 1. běh
+
+```
+
+PLAY [Install Docker and run the demo container] *******************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [docker : Uninstall the conflicting packages] *****************************
+ok: [smak]
+
+TASK [docker : Import the Docker GPG key] **************************************
+changed: [smak]
+
+TASK [docker : Add the Docker repository] **************************************
+--- before: /etc/yum.repos.d/docker-ce.repo
++++ after: /etc/yum.repos.d/docker-ce.repo
+@@ -0,0 +1,7 @@
++[docker-ce-stable]
++baseurl = https://download.docker.com/linux/rhel/$releasever/$basearch/stable
++enabled = 1
++gpgcheck = 1
++gpgkey = https://download.docker.com/linux/rhel/gpg
++name = Docker CE Stable - $basearch
++
+
+changed: [smak]
+
+TASK [docker : Install the Docker Engine packages] *****************************
+changed: [smak]
+
+TASK [docker : Install the Python packages for the Ansible Docker modules] *****
+ok: [smak]
+
+TASK [docker : Create the Docker configuration directory] **********************
+ok: [smak]
+
+TASK [docker : Configure the Docker daemon] ************************************
+--- before
++++ after: /etc/docker/daemon.json
+@@ -0,0 +1,7 @@
++{
++    "log-driver": "json-file",
++    "log-opts": {
++        "max-file": "3",
++        "max-size": "10m"
++    }
++}
+
+changed: [smak]
+
+TASK [docker : Enable and start Docker] ****************************************
+changed: [smak]
+
+TASK [docker : Add the users to the docker group] ******************************
+changed: [smak] => (item=acshasa)
+
+TASK [docker : Restart Docker now if needed] ***********************************
+
+RUNNING HANDLER [docker : Restart Docker] **************************************
+changed: [smak]
+
+TASK [Run the demo web container] **********************************************
+--- before
++++ after
+@@ -1,4 +1,4 @@
+ {
+-    "exists": false,
+-    "running": false
++    "exists": true,
++    "running": true
+ }
+
+changed: [smak]
+
+TASK [Allow the demo web port in the firewall zone of the TUL networks] ********
+changed: [smak]
+
+PLAY RECAP *********************************************************************
+smak                       : ok=13   changed=9    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+```
+
+### 2. běh
+
+```
+
+PLAY [Install Docker and run the demo container] *******************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [docker : Uninstall the conflicting packages] *****************************
+ok: [smak]
+
+TASK [docker : Import the Docker GPG key] **************************************
+ok: [smak]
+
+TASK [docker : Add the Docker repository] **************************************
+ok: [smak]
+
+TASK [docker : Install the Docker Engine packages] *****************************
+ok: [smak]
+
+TASK [docker : Install the Python packages for the Ansible Docker modules] *****
+ok: [smak]
+
+TASK [docker : Create the Docker configuration directory] **********************
+ok: [smak]
+
+TASK [docker : Configure the Docker daemon] ************************************
+ok: [smak]
+
+TASK [docker : Enable and start Docker] ****************************************
+ok: [smak]
+
+TASK [docker : Add the users to the docker group] ******************************
+ok: [smak] => (item=acshasa)
+
+TASK [docker : Restart Docker now if needed] ***********************************
+
+TASK [Run the demo web container] **********************************************
+ok: [smak]
+
+TASK [Allow the demo web port in the firewall zone of the TUL networks] ********
+ok: [smak]
+
+PLAY RECAP *********************************************************************
+smak                       : ok=12   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+```
+
+### Oprava pro IPv6 a 3. běh
+
+`curl` z mého stroje se po 2. běhu nepřipojil. Docker port vystavil jen na IPv4 (`0.0.0.0:8080`), protože výchozí síť Dockeru nemá IPv6 – smak má ale jen IPv6. Do host_vars jsem přidal seznam adres `docker_hello_bind_addresses` (`0.0.0.0` a `[::]`) a playbook z něj skládá mapování portů (`0.0.0.0:8080:80` a `[::]:8080:80`). Na IPv6 pak provoz do kontejneru předává `docker-proxy` a prochází firewalld, takže pravidlo pro sítě TUL platí.
+
+```
+
+PLAY [Install Docker and run the demo container] *******************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [docker : Uninstall the conflicting packages] *****************************
+ok: [smak]
+
+TASK [docker : Import the Docker GPG key] **************************************
+ok: [smak]
+
+TASK [docker : Add the Docker repository] **************************************
+ok: [smak]
+
+TASK [docker : Install the Docker Engine packages] *****************************
+ok: [smak]
+
+TASK [docker : Install the Python packages for the Ansible Docker modules] *****
+ok: [smak]
+
+TASK [docker : Create the Docker configuration directory] **********************
+ok: [smak]
+
+TASK [docker : Configure the Docker daemon] ************************************
+ok: [smak]
+
+TASK [docker : Enable and start Docker] ****************************************
+ok: [smak]
+
+TASK [docker : Add the users to the docker group] ******************************
+ok: [smak] => (item=acshasa)
+
+TASK [docker : Restart Docker now if needed] ***********************************
+
+TASK [Run the demo web container] **********************************************
+--- before
++++ after
+@@ -4,6 +4,10 @@
+             {
+                 "HostIp": "0.0.0.0",
+                 "HostPort": "8080"
++            },
++            {
++                "HostIp": "::",
++                "HostPort": "8080"
+             }
+         ]
+     },
+
+changed: [smak]
+
+TASK [Allow the demo web port in the firewall zone of the TUL networks] ********
+ok: [smak]
+
+PLAY RECAP *********************************************************************
+smak                       : ok=12   changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+```
+
+### 4. běh – idempotence
+
+```
+
+PLAY [Install Docker and run the demo container] *******************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [smak]
+
+TASK [docker : Uninstall the conflicting packages] *****************************
+ok: [smak]
+
+TASK [docker : Import the Docker GPG key] **************************************
+ok: [smak]
+
+TASK [docker : Add the Docker repository] **************************************
+ok: [smak]
+
+TASK [docker : Install the Docker Engine packages] *****************************
+ok: [smak]
+
+TASK [docker : Install the Python packages for the Ansible Docker modules] *****
+ok: [smak]
+
+TASK [docker : Create the Docker configuration directory] **********************
+ok: [smak]
+
+TASK [docker : Configure the Docker daemon] ************************************
+ok: [smak]
+
+TASK [docker : Enable and start Docker] ****************************************
+ok: [smak]
+
+TASK [docker : Add the users to the docker group] ******************************
+ok: [smak] => (item=acshasa)
+
+TASK [docker : Restart Docker now if needed] ***********************************
+
+TASK [Run the demo web container] **********************************************
+ok: [smak]
+
+TASK [Allow the demo web port in the firewall zone of the TUL networks] ********
+ok: [smak]
+
+PLAY RECAP *********************************************************************
+smak                       : ok=12   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+```
+
+## Test z mého stroje (přes VPN TUL)
+
+```
+$ curl -I http://smak.nti.tul.cz:8080
+HTTP/1.1 200 OK
+Server: nginx/1.29.1
+Date: Wed, 02 Dec 2026 07:38:37 GMT
+Content-Type: text/html
+Connection: keep-alive
+Expires: Wed, 02 Dec 2026 07:38:36 GMT
+Cache-Control: no-cache
+
+```
